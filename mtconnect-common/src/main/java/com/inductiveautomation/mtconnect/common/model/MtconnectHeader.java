@@ -9,6 +9,7 @@ public final class MtconnectHeader {
     private final Long nextSequence;
     private final Long firstSequence;
     private final Long lastSequence;
+    private final String deviceModelChangeTime;
 
     public MtconnectHeader(
             String creationTime,
@@ -18,7 +19,8 @@ public final class MtconnectHeader {
             Long bufferSize,
             Long nextSequence,
             Long firstSequence,
-            Long lastSequence
+            Long lastSequence,
+            String deviceModelChangeTime
     ) {
         this.creationTime = creationTime;
         this.sender = sender;
@@ -28,6 +30,7 @@ public final class MtconnectHeader {
         this.nextSequence = nextSequence;
         this.firstSequence = firstSequence;
         this.lastSequence = lastSequence;
+        this.deviceModelChangeTime = deviceModelChangeTime;
     }
 
     public String getCreationTime() {
@@ -60,5 +63,9 @@ public final class MtconnectHeader {
 
     public Long getLastSequence() {
         return lastSequence;
+    }
+
+    public String getDeviceModelChangeTime() {
+        return deviceModelChangeTime;
     }
 }

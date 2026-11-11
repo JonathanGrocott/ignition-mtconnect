@@ -32,10 +32,28 @@ jobs:
       run: chmod +x ./gradlew
 
     - name: Build module
-      run: ./gradlew clean :mtconnect-build:build
+      run: ./gradlew clean test :mtconnect-build:build
 
-    - name: Sign module
-      run: ./scripts/sign-module.sh
+    - name: Sign module with release certificate
+      env:
+        KEYSTORE_BASE64: ${{ secrets.MODULE_SIGNING_KEYSTORE_BASE64 }}
+        CHAIN_BASE64: ${{ secrets.MODULE_SIGNING_CHAIN_BASE64 }}
+        MODULE_SIGNING_ALIAS: ${{ secrets.MODULE_SIGNING_ALIAS }}
+        MODULE_SIGNING_PASSWORD: ${{ secrets.MODULE_SIGNING_PASSWORD }}
+        MODULE_SIGNING_REQUIRE_EXISTING: '1'
+      run: |
+        : "${KEYSTORE_BASE64:?Set the MODULE_SIGNING_KEYSTORE_BASE64 secret}"
+        : "${CHAIN_BASE64:?Set the MODULE_SIGNING_CHAIN_BASE64 secret}"
+        : "${MODULE_SIGNING_ALIAS:?Set the MODULE_SIGNING_ALIAS secret}"
+        : "${MODULE_SIGNING_PASSWORD:?Set the MODULE_SIGNING_PASSWORD secret}"
+        umask 077
+        signing_dir=$(mktemp -d "${RUNNER_TEMP}/mtconnect-signing.XXXXXX")
+        export MODULE_SIGNING_KEYSTORE="$signing_dir/keystore.jks"
+        export MODULE_SIGNING_CHAIN="$signing_dir/chain.p7b"
+        printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$MODULE_SIGNING_KEYSTORE"
+        printf '%s' "$CHAIN_BASE64" | base64 --decode > "$MODULE_SIGNING_CHAIN"
+        unset KEYSTORE_BASE64 CHAIN_BASE64
+        ./scripts/sign-module.sh
 
     - name: Get version from gradle.properties
       id: get_version

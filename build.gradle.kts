@@ -30,4 +30,14 @@ subprojects {
             languageVersion.set(JavaLanguageVersion.of(17))
         }
     }
+
+    if (name != "mtconnect-build") {
+        dependencies {
+            "testImplementation"("org.junit.jupiter:junit-jupiter:5.11.4")
+            "testRuntimeOnly"("org.junit.platform:junit-platform-launcher:1.11.4")
+        }
+        tasks.withType<Test>().configureEach {
+            useJUnitPlatform()
+        }
+    }
 }

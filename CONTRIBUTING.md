@@ -5,7 +5,7 @@ Thanks for your interest in improving the MTConnect Ignition module.
 ## Quick Start
 - Use JDK 17.
 - Build the module: `./gradlew clean :mtconnect-build:build`
-- Run tests: `./gradlew test` (no tests currently)
+- Run tests: `./gradlew test`
 
 ## Development Notes
 - Keep changes focused and avoid large refactors in the same PR unless required.

@@ -7,6 +7,7 @@ import com.inductiveautomation.ignition.common.tags.config.TagProviderValuePersi
 import com.inductiveautomation.ignition.gateway.model.GatewayContext;
 import com.inductiveautomation.ignition.gateway.tags.managed.ManagedTagProvider;
 import com.inductiveautomation.ignition.gateway.tags.managed.ManagedTagProviderConfiguration;
+import java.util.Date;
 import java.util.List;
 
 public class IgnitionManagedTagWriter implements ManagedTagWriter {
@@ -29,13 +30,8 @@ public class IgnitionManagedTagWriter implements ManagedTagWriter {
     }
 
     @Override
-    public void configureTags(List<TagDefinition> definitions) {
-        if (definitions == null || definitions.isEmpty()) {
-            return;
-        }
-        for (TagDefinition definition : definitions) {
-            provider.configureTag(definition.getPath(), mapDataType(definition.getValueType()));
-        }
+    public void configureTag(TagDefinition definition) {
+        provider.configureTag(definition.getPath(), mapDataType(definition.getValueType()));
     }
 
     @Override
@@ -44,8 +40,18 @@ public class IgnitionManagedTagWriter implements ManagedTagWriter {
             return;
         }
         for (TagUpdate update : updates) {
-            provider.updateValue(update.getPath(), update.getValue(), mapQuality(update.getQualityState()));
+            if (update.getTimestamp() == null) {
+                provider.updateValue(update.getPath(), update.getValue(), mapQuality(update.getQualityState()));
+            } else {
+                provider.updateValue(update.getPath(), update.getValue(), mapQuality(update.getQualityState()),
+                        Date.from(update.getTimestamp()));
+            }
         }
+    }
+
+    @Override
+    public void removeTag(String path) {
+        provider.removeTag(path);
     }
 
     public void shutdown(boolean removeTags) {
@@ -71,6 +77,10 @@ public class IgnitionManagedTagWriter implements ManagedTagWriter {
             case GOOD -> QualityCode.Good;
             case UNCERTAIN -> QualityCode.Uncertain;
             case BAD -> QualityCode.Bad;
+            case UNAVAILABLE -> QualityCode.Bad_NotFound;
+            case STALE -> QualityCode.Bad_Stale;
+            case NOT_CONNECTED -> QualityCode.Bad_NotConnected;
+            case INVALID_VALUE -> QualityCode.Error_TypeConversion;
         };
     }
 }

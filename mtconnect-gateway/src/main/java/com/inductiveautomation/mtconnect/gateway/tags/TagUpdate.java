@@ -1,12 +1,14 @@
 package com.inductiveautomation.mtconnect.gateway.tags;
 
+import java.time.Instant;
+
 public final class TagUpdate {
     private final String path;
     private final Object value;
-    private final String timestamp;
+    private final Instant timestamp;
     private final TagQualityState qualityState;
 
-    public TagUpdate(String path, Object value, String timestamp, TagQualityState qualityState) {
+    public TagUpdate(String path, Object value, Instant timestamp, TagQualityState qualityState) {
         this.path = path;
         this.value = value;
         this.timestamp = timestamp;
@@ -21,7 +23,7 @@ public final class TagUpdate {
         return value;
     }
 
-    public String getTimestamp() {
+    public Instant getTimestamp() {
         return timestamp;
     }
 

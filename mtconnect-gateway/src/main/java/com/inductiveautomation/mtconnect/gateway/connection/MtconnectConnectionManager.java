@@ -11,24 +11,31 @@ import com.inductiveautomation.mtconnect.common.model.MtconnectDevice;
 import com.inductiveautomation.ignition.common.resourcecollection.PushException;
 import java.time.Instant;
 import java.util.ArrayList;
+import com.inductiveautomation.mtconnect.gateway.tags.IgnitionManagedTagWriter;
+import com.inductiveautomation.mtconnect.gateway.tags.MtconnectTagProvider;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public class MtconnectConnectionManager {
     private static final String TASK_OWNER = MtconnectConnectionManager.class.getName();
     private static final String TASK_NAME = "mtconnect-connection-sync";
+    private static final String POLL_TASK_PREFIX = "mtconnect-poll-";
     private static final int SYNC_INTERVAL_MS = 5000;
 
     private final Logger logger = LoggerFactory.getLogger(MtconnectConnectionManager.class);
     private final GatewayContext context;
     private final NamedResourceHandler<MtconnectConnectionResource> handler;
     private final Map<String, MtconnectPollingService> services = new HashMap<>();
-    private final Map<String, MtconnectConnectionResource> configs = new HashMap<>();
+    private final Map<String, Provider> providers = new HashMap<>();
+    private final Map<String, Provider> assignments = new HashMap<>();
+    private final Map<String, String> startupErrors = new HashMap<>();
+    private Map<String, MtconnectConnectionResource> configs = Map.of();
+    private boolean running;
 
     public MtconnectConnectionManager(
             GatewayContext context,
@@ -38,40 +45,41 @@ public class MtconnectConnectionManager {
         this.handler = handler;
     }
 
-    public void startup() {
+    public synchronized void startup() {
+        running = true;
         syncResources();
         context.getExecutionManager().register(TASK_OWNER, TASK_NAME, this::syncResources, SYNC_INTERVAL_MS);
     }
 
-    public void shutdown() {
+    public synchronized void shutdown() {
+        running = false;
         context.getExecutionManager().unRegister(TASK_OWNER, TASK_NAME);
-        stopAll();
+        for (String name : List.copyOf(services.keySet())) {
+            stopService(name);
+        }
+        providers.values().forEach(provider -> {
+            try {
+                provider.writer().shutdown(false);
+            } catch (Exception ex) {
+                logger.warn("Failed to shut down MTConnect tag provider {}", provider.name(), ex);
+            }
+        });
+        providers.clear();
+        assignments.clear();
+        startupErrors.clear();
+        configs = Map.of();
     }
 
-    public List<ConnectionStatus> getStatusSnapshot() {
+    public synchronized List<ConnectionStatus> getStatusSnapshot() {
         List<ConnectionStatus> snapshot = new ArrayList<>();
-        for (Map.Entry<String, MtconnectConnectionResource> entry : configs.entrySet()) {
-            String name = entry.getKey();
-            MtconnectConnectionResource config = entry.getValue();
+        configs.forEach((name, config) -> {
             MtconnectPollingService service = services.get(name);
-            snapshot.add(new ConnectionStatus(
-                    name,
-                    config.agentUrl(),
-                    config.deviceName(),
-                    config.pollIntervalMs(),
-                    service == null ? null : service.getLastPollTime(),
-                    service == null ? "Not running" : service.getLastError(),
-                    service != null && service.isRunning(),
-                    service != null && service.isConnected(),
-                    service == null ? 0 : service.getUptimeSeconds(),
-                    service == null ? 0 : service.getBackoffUntilEpochMs(),
-                    service == null ? 0 : service.getBackoffRemainingSeconds(),
-                    service == null ? 0 : service.getFailureCount(),
-                    service == null ? null : service.getLastSuccessTime(),
-                    service == null ? 0 : service.getTotalTagCount(),
-                    service == null ? 0 : service.getLastObservedTagCount()
-            ));
-        }
+            snapshot.add(service == null
+                    ? new ConnectionStatus(name, config.agentUrl(), config.deviceName(), config.pollIntervalMs(),
+                            null, startupErrors.getOrDefault(name, "Not running"), false, false,
+                            0, 0, 0, 0, null, 0, 0)
+                    : service.status());
+        });
         return snapshot;
     }
 
@@ -98,7 +106,7 @@ public class MtconnectConnectionManager {
         if (name == null || name.isBlank()) {
             return new ConnectionTestResult(null, false, "Missing connection name", Instant.now().toString());
         }
-        MtconnectConnectionResource config = configs.get(name);
+        MtconnectConnectionResource config = handler.findResource(name).map(DecodedResource::config).orElse(null);
         if (config == null) {
             return new ConnectionTestResult(name, false, "Connection not found", Instant.now().toString());
         }
@@ -119,7 +127,7 @@ public class MtconnectConnectionManager {
         if (name == null || name.isBlank()) {
             return new ConnectionDevicesResult(null, false, "Missing connection name", Instant.now().toString(), List.of());
         }
-        MtconnectConnectionResource config = configs.get(name);
+        MtconnectConnectionResource config = handler.findResource(name).map(DecodedResource::config).orElse(null);
         if (config == null) {
             return new ConnectionDevicesResult(name, false, "Connection not found", Instant.now().toString(), List.of());
         }
@@ -145,11 +153,11 @@ public class MtconnectConnectionManager {
         }
     }
 
-    public ConnectionUpdateResult updateDeviceName(String name, String deviceName) {
+    public synchronized ConnectionUpdateResult updateDeviceName(String name, String deviceName) {
         if (name == null || name.isBlank()) {
             return new ConnectionUpdateResult(null, false, "Missing connection name", Instant.now().toString());
         }
-        MtconnectConnectionResource config = configs.get(name);
+        MtconnectConnectionResource config = handler.findResource(name).map(DecodedResource::config).orElse(null);
         if (config == null) {
             return new ConnectionUpdateResult(name, false, "Connection not found", Instant.now().toString());
         }
@@ -174,7 +182,7 @@ public class MtconnectConnectionManager {
         }
     }
 
-    public ConnectionUpdateResult createConnection(String name, MtconnectConnectionResource config) {
+    public synchronized ConnectionUpdateResult createConnection(String name, MtconnectConnectionResource config) {
         if (name == null || name.isBlank()) {
             return new ConnectionUpdateResult(null, false, "Missing connection name", Instant.now().toString());
         }
@@ -190,7 +198,7 @@ public class MtconnectConnectionManager {
         }
     }
 
-    public ConnectionUpdateResult updateConnection(String name, MtconnectConnectionResource config) {
+    public synchronized ConnectionUpdateResult updateConnection(String name, MtconnectConnectionResource config) {
         if (name == null || name.isBlank()) {
             return new ConnectionUpdateResult(null, false, "Missing connection name", Instant.now().toString());
         }
@@ -206,7 +214,7 @@ public class MtconnectConnectionManager {
         }
     }
 
-    public ConnectionUpdateResult deleteConnection(String name) {
+    public synchronized ConnectionUpdateResult deleteConnection(String name) {
         if (name == null || name.isBlank()) {
             return new ConnectionUpdateResult(null, false, "Missing connection name", Instant.now().toString());
         }
@@ -228,64 +236,122 @@ public class MtconnectConnectionManager {
         return new ConnectionUpdateResult(name, false, message, Instant.now().toString());
     }
 
-    private void syncResources() {
-        List<DecodedResource<MtconnectConnectionResource>> resources = handler.getResources();
-        Set<String> seen = new HashSet<>();
-        for (DecodedResource<MtconnectConnectionResource> resource : resources) {
-            String name = resource.name();
-            MtconnectConnectionResource config = resource.config();
-            if (name == null || name.isBlank() || config == null) {
-                continue;
-            }
-            seen.add(name);
-            MtconnectConnectionResource previous = configs.get(name);
-            if (previous == null) {
-                startService(name, config);
-            } else if (!previous.equals(config)) {
-                restartService(name, config);
+    private synchronized void syncResources() {
+        if (!running) {
+            return;
+        }
+        Map<String, MtconnectConnectionResource> desired = new LinkedHashMap<>();
+        for (DecodedResource<MtconnectConnectionResource> resource : handler.getResources()) {
+            if (resource.name() != null && !resource.name().isBlank() && resource.config() != null) {
+                desired.put(resource.name(), resource.config());
             }
         }
-        Set<String> toRemove = new HashSet<>(services.keySet());
-        toRemove.removeAll(seen);
-        for (String name : toRemove) {
-            stopService(name);
+
+        for (String name : List.copyOf(services.keySet())) {
+            if (!configs.get(name).equals(desired.get(name))) {
+                stopService(name);
+            }
+        }
+        configs = desired;
+        startupErrors.keySet().retainAll(desired.keySet());
+
+        for (String name : List.copyOf(assignments.keySet())) {
+            MtconnectConnectionResource config = desired.get(name);
+            Provider provider = assignments.get(name);
+            if (config == null || !provider.name().equalsIgnoreCase(config.tagProviderName())) {
+                try {
+                    provider.tags().removeConnection(name);
+                    assignments.remove(name);
+                } catch (Exception ex) {
+                    logger.warn("Failed to remove MTConnect tags for {}", name, ex);
+                }
+            }
+        }
+        providers.entrySet().removeIf(entry -> closeIfUnused(entry.getValue()));
+        desired.forEach((name, config) -> {
+            if (!services.containsKey(name)) {
+                startService(name, config);
+            }
+        });
+    }
+
+    private boolean closeIfUnused(Provider provider) {
+        if (!provider.tags().isUnused()) {
+            return false;
+        }
+        try {
+            provider.writer().shutdown(false);
+            return true;
+        } catch (Exception ex) {
+            logger.warn("Failed to shut down MTConnect tag provider {}", provider.name(), ex);
+            return false;
         }
     }
 
     private void startService(String name, MtconnectConnectionResource config) {
+        MtconnectPollingService service = null;
         try {
-            MtconnectPollingService service = new MtconnectPollingService(context, name, config);
+            HttpMtconnectClient client = new HttpMtconnectClient(config.agentUrl());
+            String providerName = config.tagProviderName();
+            if (!MtconnectConnectionResource.isValidProviderName(providerName)) {
+                throw new IllegalArgumentException("Invalid tag provider name");
+            }
+            if (config.pollIntervalMs() < 200) {
+                throw new IllegalArgumentException("Poll interval must be at least 200 ms");
+            }
+            Provider provider = assignments.get(name);
+            if (provider != null && !provider.name().equalsIgnoreCase(providerName)) {
+                throw new IllegalStateException("Waiting for cleanup of provider " + provider.name());
+            }
+            if (provider == null) {
+                provider = providers.computeIfAbsent(providerName.toLowerCase(Locale.ROOT),
+                        ignored -> createProvider(providerName));
+                assignments.put(name, provider);
+            }
+
+            service = new MtconnectPollingService(name, config, client, provider.tags().open(name));
             service.start();
+            context.getExecutionManager().registerWithInitialDelay(
+                    TASK_OWNER, POLL_TASK_PREFIX + name, service::pollOnce, config.pollIntervalMs(), 0);
             services.put(name, service);
-            configs.put(name, config);
+            startupErrors.remove(name);
             logger.info("Started MTConnect connection {}", name);
         } catch (Exception ex) {
-            logger.warn("Failed to start MTConnect connection {}", name, ex);
+            if (service != null) {
+                try {
+                    service.stop();
+                } catch (Exception stopError) {
+                    ex.addSuppressed(stopError);
+                }
+            }
+            String message = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+            if (!message.equals(startupErrors.put(name, message))) {
+                logger.warn("Failed to start MTConnect connection {}", name, ex);
+            }
         }
     }
 
-    private void restartService(String name, MtconnectConnectionResource config) {
-        stopService(name);
-        startService(name, config);
+    private Provider createProvider(String name) {
+        boolean alreadyExists = context.getTagManager().getTagProviderNames().stream()
+                .anyMatch(name::equalsIgnoreCase);
+        if (alreadyExists) {
+            throw new IllegalArgumentException("Tag provider already exists and is not owned by MTConnect: " + name);
+        }
+        IgnitionManagedTagWriter writer = new IgnitionManagedTagWriter(context, name);
+        return new Provider(name, writer, new MtconnectTagProvider(writer));
     }
 
     private void stopService(String name) {
         MtconnectPollingService service = services.remove(name);
-        configs.remove(name);
-        if (service == null) {
-            return;
-        }
         try {
             service.stop();
             logger.info("Stopped MTConnect connection {}", name);
         } catch (Exception ex) {
             logger.warn("Failed to stop MTConnect connection {}", name, ex);
+        } finally {
+            context.getExecutionManager().unRegister(TASK_OWNER, POLL_TASK_PREFIX + name, true);
         }
     }
 
-    private void stopAll() {
-        for (String name : new HashSet<>(services.keySet())) {
-            stopService(name);
-        }
-    }
+    private record Provider(String name, IgnitionManagedTagWriter writer, MtconnectTagProvider tags) {}
 }

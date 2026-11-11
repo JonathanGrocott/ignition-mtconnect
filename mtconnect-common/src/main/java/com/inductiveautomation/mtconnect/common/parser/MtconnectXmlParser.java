@@ -11,8 +11,7 @@ import com.inductiveautomation.mtconnect.common.model.MtconnectDevices;
 import com.inductiveautomation.mtconnect.common.model.MtconnectHeader;
 import com.inductiveautomation.mtconnect.common.model.MtconnectObservation;
 import com.inductiveautomation.mtconnect.common.model.MtconnectStreams;
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
 import javax.xml.parsers.DocumentBuilder;
@@ -21,20 +20,18 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
 
 public class MtconnectXmlParser {
     public MtconnectDevices parseDevices(String xml) {
         Document document = parse(xml);
-        Element root = document.getDocumentElement();
-        Element headerElement = getFirstChildElementByLocalName(root, "Header");
-        MtconnectHeader header = parseHeader(headerElement);
+        Element root = requireRoot(document, "MTConnectDevices");
+        MtconnectHeader header = parseHeader(requireChild(root, "Header"));
 
-        Element devicesElement = getFirstChildElementByLocalName(root, "Devices");
+        Element devicesElement = requireChild(root, "Devices");
         List<MtconnectDevice> devices = new ArrayList<>();
-        if (devicesElement != null) {
-            for (Element deviceElement : getChildElementsByLocalName(devicesElement, "Device")) {
-                devices.add(parseDevice(deviceElement));
-            }
+        for (Element deviceElement : getChildElementsByLocalName(devicesElement, "Device")) {
+            devices.add(parseDevice(deviceElement));
         }
 
         return new MtconnectDevices(header, devices);
@@ -42,16 +39,13 @@ public class MtconnectXmlParser {
 
     public MtconnectStreams parseStreams(String xml) {
         Document document = parse(xml);
-        Element root = document.getDocumentElement();
-        Element headerElement = getFirstChildElementByLocalName(root, "Header");
-        MtconnectHeader header = parseHeader(headerElement);
+        Element root = requireRoot(document, "MTConnectStreams");
+        MtconnectHeader header = parseHeader(requireChild(root, "Header"));
 
-        Element streamsElement = getFirstChildElementByLocalName(root, "Streams");
+        Element streamsElement = requireChild(root, "Streams");
         List<MtconnectDeviceStream> deviceStreams = new ArrayList<>();
-        if (streamsElement != null) {
-            for (Element deviceStreamElement : getChildElementsByLocalName(streamsElement, "DeviceStream")) {
-                deviceStreams.add(parseDeviceStream(deviceStreamElement));
-            }
+        for (Element deviceStreamElement : getChildElementsByLocalName(streamsElement, "DeviceStream")) {
+            deviceStreams.add(parseDeviceStream(deviceStreamElement));
         }
 
         return new MtconnectStreams(header, deviceStreams);
@@ -71,16 +65,29 @@ public class MtconnectXmlParser {
             factory.setExpandEntityReferences(false);
 
             DocumentBuilder builder = factory.newDocumentBuilder();
-            return builder.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            return builder.parse(new InputSource(new StringReader(xml)));
         } catch (Exception ex) {
             throw new MtconnectParseException("Failed to parse MTConnect XML", ex);
         }
     }
 
-    private MtconnectHeader parseHeader(Element headerElement) {
-        if (headerElement == null) {
-            return new MtconnectHeader(null, null, null, null, null, null, null, null);
+    private Element requireRoot(Document document, String expected) {
+        Element root = document.getDocumentElement();
+        if (!expected.equals(root.getLocalName())) {
+            throw new MtconnectParseException("Expected " + expected + ", received " + root.getLocalName());
         }
+        return root;
+    }
+
+    private Element requireChild(Element parent, String expected) {
+        Element child = getFirstChildElementByLocalName(parent, expected);
+        if (child == null) {
+            throw new MtconnectParseException(parent.getLocalName() + " response is missing " + expected);
+        }
+        return child;
+    }
+
+    private MtconnectHeader parseHeader(Element headerElement) {
         return new MtconnectHeader(
                 getAttribute(headerElement, "creationTime"),
                 getAttribute(headerElement, "sender"),
@@ -89,7 +96,8 @@ public class MtconnectXmlParser {
                 parseLong(getAttribute(headerElement, "bufferSize")),
                 parseLong(getAttribute(headerElement, "nextSequence")),
                 parseLong(getAttribute(headerElement, "firstSequence")),
-                parseLong(getAttribute(headerElement, "lastSequence"))
+                parseLong(getAttribute(headerElement, "lastSequence")),
+                getAttribute(headerElement, "deviceModelChangeTime")
         );
     }
 
@@ -189,7 +197,7 @@ public class MtconnectXmlParser {
                 continue;
             }
             for (Element observationElement : getChildElements(groupElement)) {
-                observations.add(parseObservation(observationElement, category, groupElement.getLocalName()));
+                observations.add(parseObservation(observationElement, category));
             }
         }
 
@@ -203,8 +211,7 @@ public class MtconnectXmlParser {
 
     private MtconnectObservation parseObservation(
             Element observationElement,
-            MtconnectDataItemCategory category,
-            String groupName
+            MtconnectDataItemCategory category
     ) {
         String observationType = getAttribute(observationElement, "type");
         if (observationType == null) {
@@ -226,7 +233,8 @@ public class MtconnectXmlParser {
                 getAttribute(observationElement, "timestamp"),
                 parseLong(getAttribute(observationElement, "sequence")),
                 textValue(observationElement),
-                conditionLevel
+                conditionLevel,
+                getAttribute(observationElement, "nativeCode")
         );
     }
 

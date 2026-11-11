@@ -12,6 +12,7 @@ import com.inductiveautomation.ignition.gateway.dataroutes.openapi.annotations.M
 import com.inductiveautomation.ignition.gateway.dataroutes.openapi.annotations.Required;
 import com.inductiveautomation.ignition.gateway.web.nav.FormFieldType;
 import com.inductiveautomation.mtconnect.common.MtconnectConstants;
+import com.inductiveautomation.mtconnect.common.client.HttpMtconnectClient;
 
 public record MtconnectConnectionResource(
         @FormCategory("CONNECTION")
@@ -68,7 +69,8 @@ public record MtconnectConnectionResource(
         if (agentUrl == null || agentUrl.isBlank()) {
             agentUrl = DEFAULT.agentUrl();
         }
-        if (pollIntervalMs == null || pollIntervalMs < 200) {
+        agentUrl = agentUrl.trim();
+        if (pollIntervalMs == null) {
             pollIntervalMs = DEFAULT.pollIntervalMs();
         }
         if (tagProviderName == null || tagProviderName.isBlank()) {
@@ -77,14 +79,24 @@ public record MtconnectConnectionResource(
     }
 
     void validate(ValidationErrors.Builder errors) {
-        errors.checkField(agentUrl != null && !agentUrl.isBlank(),
-                "agentUrl",
-                "Agent URL is required");
+        boolean validUrl = true;
+        try {
+            HttpMtconnectClient.parseBaseUri(agentUrl);
+        } catch (IllegalArgumentException ex) {
+            validUrl = false;
+        }
+        errors.checkField(validUrl, "agentUrl",
+                "Use an HTTP(S) base URL with a host and without credentials, a query or a fragment");
         errors.checkField(pollIntervalMs != null && pollIntervalMs >= 200,
                 "pollIntervalMs",
                 "Poll interval must be at least 200 ms");
-        errors.checkField(tagProviderName != null && !tagProviderName.isBlank(),
+        errors.checkField(isValidProviderName(tagProviderName),
                 "tagProviderName",
-                "Tag provider name is required");
+                "Tag provider name must not contain brackets, slashes or control characters");
+    }
+
+    public static boolean isValidProviderName(String name) {
+        return !name.isBlank() && name.chars().noneMatch(c ->
+                c == '[' || c == ']' || c == '/' || c == '\\' || Character.isISOControl(c));
     }
 }

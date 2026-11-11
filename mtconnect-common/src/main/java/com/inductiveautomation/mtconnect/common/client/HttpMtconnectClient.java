@@ -5,6 +5,7 @@ import com.inductiveautomation.mtconnect.common.model.MtconnectStreams;
 import com.inductiveautomation.mtconnect.common.parser.MtconnectXmlParser;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -25,13 +26,28 @@ public class HttpMtconnectClient implements MtconnectClient {
     }
 
     public HttpMtconnectClient(String baseUrl, HttpClient httpClient, MtconnectXmlParser parser, Duration timeout) {
-        if (baseUrl == null || baseUrl.isBlank()) {
-            throw new IllegalArgumentException("baseUrl is required");
-        }
-        this.baseUrl = trimTrailingSlash(baseUrl);
+        this.baseUrl = trimTrailingSlash(parseBaseUri(baseUrl).toString());
         this.httpClient = httpClient == null ? HttpClient.newHttpClient() : httpClient;
         this.parser = parser == null ? new MtconnectXmlParser() : parser;
         this.timeout = timeout == null ? Duration.ofSeconds(10) : timeout;
+    }
+
+    public static URI parseBaseUri(String baseUrl) {
+        if (baseUrl == null || baseUrl.isBlank()) {
+            throw new IllegalArgumentException("Agent URL is required");
+        }
+        URI uri;
+        try {
+            uri = new URI(baseUrl.trim());
+        } catch (URISyntaxException ex) {
+            throw new IllegalArgumentException("Invalid agent URL syntax");
+        }
+        if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                || uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null
+                || uri.getRawFragment() != null || uri.getPort() > 65535 || uri.getPort() == 0) {
+            throw new IllegalArgumentException("Agent URL must be an HTTP(S) base URL with a host");
+        }
+        return uri;
     }
 
     @Override

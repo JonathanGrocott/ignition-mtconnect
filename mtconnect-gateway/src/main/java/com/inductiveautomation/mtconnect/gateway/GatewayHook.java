@@ -274,7 +274,7 @@ public class GatewayHook extends AbstractGatewayModuleHook {
         try {
             return Integer.parseInt(value.trim());
         } catch (NumberFormatException ex) {
-            return null;
+            return 0;
         }
     }
 

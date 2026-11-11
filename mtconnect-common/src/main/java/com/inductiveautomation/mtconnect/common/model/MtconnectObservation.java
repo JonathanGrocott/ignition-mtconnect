@@ -11,6 +11,7 @@ public final class MtconnectObservation {
     private final Long sequence;
     private final String value;
     private final MtconnectConditionLevel conditionLevel;
+    private final String nativeCode;
 
     public MtconnectObservation(
             String dataItemId,
@@ -22,7 +23,8 @@ public final class MtconnectObservation {
             String timestamp,
             Long sequence,
             String value,
-            MtconnectConditionLevel conditionLevel
+            MtconnectConditionLevel conditionLevel,
+            String nativeCode
     ) {
         this.dataItemId = dataItemId;
         this.name = name;
@@ -34,6 +36,7 @@ public final class MtconnectObservation {
         this.sequence = sequence;
         this.value = value;
         this.conditionLevel = conditionLevel;
+        this.nativeCode = nativeCode;
     }
 
     public String getDataItemId() {
@@ -74,5 +77,9 @@ public final class MtconnectObservation {
 
     public MtconnectConditionLevel getConditionLevel() {
         return conditionLevel;
+    }
+
+    public String getNativeCode() {
+        return nativeCode;
     }
 }

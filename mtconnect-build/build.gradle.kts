@@ -1,3 +1,5 @@
+import io.ia.sdk.gradle.modl.task.AssembleModuleStructure
+
 plugins {
     id("io.ia.sdk.modl")
 }
@@ -24,6 +26,21 @@ ignitionModule {
     skipModlSigning.set(true)
 }
 
+val runtimeJars = listOf("mtconnect-common", "mtconnect-gateway")
+    .map { "$it-${project.version}.jar" }
+
+tasks.named<AssembleModuleStructure>("assembleModlStructure") {
+    doFirst {
+        val directory = moduleContentDir.get().asFile
+        check(directory.deleteRecursively()) { "Could not clear the module staging directory" }
+    }
+    doLast {
+        moduleContentDir.get().asFile.listFiles().orEmpty()
+            .filter { it.extension == "jar" && it.name !in runtimeJars }
+            .forEach { check(it.delete()) { "Could not remove unexpected module JAR ${it.name}" } }
+    }
+}
+
 tasks.named("writeModuleXml") {
     doLast {
         val moduleXmlFile = file("build/moduleContent/module.xml")
@@ -36,13 +53,7 @@ tasks.named("writeModuleXml") {
         val moduleName = project.findProperty("moduleName").toString()
         val ignitionVersion = project.findProperty("ignitionVersion").toString()
 
-        val jarFiles = file("build/moduleContent")
-            .listFiles { file -> file.isFile && file.name.endsWith(".jar") }
-            ?.map { it.name }
-            ?.filterNot { it.startsWith("logback-") || it.startsWith("slf4j-") }
-            ?.filterNot { it.startsWith("mtconnect-build-") }
-            ?.sorted()
-            ?: emptyList()
+        check(runtimeJars.all { moduleXmlFile.resolveSibling(it).isFile }) { "Missing MTConnect runtime JAR" }
 
         val moduleXml = buildString {
             append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
@@ -57,7 +68,7 @@ tasks.named("writeModuleXml") {
             append("\t\t<hook scope=\"G\">com.inductiveautomation.mtconnect.gateway.GatewayHook</hook>\n")
             append("\t\t<requiredFrameworkVersion>8</requiredFrameworkVersion>\n")
 
-            jarFiles.forEach { jarName ->
+            runtimeJars.forEach { jarName ->
                 append("\t\t<jar scope=\"G\">").append(jarName).append("</jar>\n")
             }
 
