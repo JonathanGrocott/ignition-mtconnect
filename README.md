@@ -53,10 +53,10 @@ Run the parser and polling regression tests:
 ```
 
 ### Release (GitHub Actions)
-- Configure the repository's release signing secrets before pushing a tag that matches `moduleVersion`, such as `v0.1.3`. Use the same release certificate across versions.
+- Configure the repository's release signing secrets before pushing a tag that matches `moduleVersion`, such as `v0.1.4`. Use the same release certificate across versions.
 - Set `MODULE_SIGNING_KEYSTORE_BASE64` to the base64-encoded keystore, `MODULE_SIGNING_CHAIN_BASE64` to the base64-encoded PKCS#7 certificate chain, and set `MODULE_SIGNING_ALIAS` and `MODULE_SIGNING_PASSWORD` for that key. The signing tool uses the same password for the keystore and key entry.
 - Gateways upgrading from a release signed with a different certificate will prompt for trust of the new certificate.
-- Workflows are in `.github/workflows`.
+- The release workflow creates a draft. Verify the signed download, test polling and recovery on an isolated Gateway, then publish and confirm the public checksum matches the tested file.
 
 ### Contributing
 See `CONTRIBUTING.md`.

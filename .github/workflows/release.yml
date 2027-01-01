@@ -79,11 +79,11 @@ jobs:
         echo "MODL_FILE=$MODL_FILE" >> $GITHUB_ENV
         echo "Found module file: $MODL_FILE"
 
-    - name: Create Release
+    - name: Stage draft for signed Gateway testing
       uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
       with:
         name: Release ${{ github.ref_name }}
-        draft: false
+        draft: true
         prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'SNAPSHOT') }}
         body: |
           ## MTConnect Module
